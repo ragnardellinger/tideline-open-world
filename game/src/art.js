@@ -91,7 +91,7 @@ function drawSky(ctx, W, H, pal, dayT, t, camX){
 }
 
 function drawWater(ctx, W, H, pal, t, camX, camY, tide){
-  const horizon = H * 0.60;
+  const horizon = H * (0.64 - tide * 0.13); // water climbs as tide rises
   const g = ctx.createLinearGradient(0, horizon, 0, H);
   g.addColorStop(0, pal.waterShallow);
   g.addColorStop(1, pal.waterDeep);
@@ -124,14 +124,27 @@ function drawWater(ctx, W, H, pal, t, camX, camY, tide){
     ctx.quadraticCurveTo(wx + wlen / 2, wy - 3.5, wx + wlen, wy);
     ctx.stroke();
   }
-  // Rising tide foam line creeping up the frame edges.
-  if (tide > 0.55){
-    ctx.fillStyle = `rgba(255,255,255,${(tide - 0.55) * 0.20})`;
-    const foamY = H - (tide - 0.55) * H * 0.5;
+  // Rising tide: rolling surge bands with white foam crests, stronger and
+  // higher the fuller the tide — the street level is visibly being eaten.
+  for (let band = 0; band < 3; band++){
+    const by = horizon + 26 + band * 52 + Math.sin(t * 1.6 + band * 2.1) * 7 - tide * 30;
+    ctx.strokeStyle = `rgba(255,255,255,${0.28 + tide * 0.4 - band * 0.08})`;
+    ctx.lineWidth = 3.4 - band * 0.7;
     ctx.beginPath();
-    ctx.moveTo(0, H);
-    for (let x = 0; x <= W; x += 30) ctx.lineTo(x, foamY + Math.sin(x * 0.03 + t * 3) * 7);
-    ctx.lineTo(W, H); ctx.closePath(); ctx.fill();
+    for (let x = 0; x <= W; x += 26){
+      const yy = by + Math.sin(x * 0.016 + t * 2.6 + band * 1.7) * (6 + tide * 7);
+      x === 0 ? ctx.moveTo(x, yy) : ctx.lineTo(x, yy);
+    }
+    ctx.stroke();
+    // Foam blobs riding the crest.
+    ctx.fillStyle = `rgba(255,255,255,${0.35 + tide * 0.35})`;
+    for (let i = 0; i < 16; i++){
+      const fx = ((i * 173.3 + t * (26 + band * 14)) % (W + 60)) - 30;
+      const fy = by + Math.sin(fx * 0.016 + t * 2.6 + band * 1.7) * (6 + tide * 7);
+      ctx.beginPath();
+      ctx.ellipse(fx, fy - 2, 13 + (i % 4) * 5, 4.2, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 }
 
@@ -188,6 +201,52 @@ function drawHouse(ctx, h, x, y, s, t, dayT, waterY){
       ctx.strokeRect(wx, wy, 12 * s, 15 * s);
     }
   }
+  // Per-house variation so the town stops reading as one repeated stamp:
+  // shutters, a door with steps into the water, dormer, laundry line.
+  const seed = Math.abs(Math.sin(h.sway * 12.9898) * 43758.5453) % 1;
+  ctx.strokeStyle = 'rgba(120,90,60,0.20)';
+  ctx.lineWidth = 1.2;
+  for (let i = 1; i < 4; i++){
+    const ty = y - hh + (hh + d * 0.4) * (i / 4);
+    ctx.beginPath(); ctx.moveTo(x - w / 2 + 3, ty); ctx.lineTo(x + w / 2 - 3, ty); ctx.stroke();
+  }
+  if (seed > 0.35){ // shutters beside the windows
+    ctx.fillStyle = seed > 0.7 ? '#3f7a6a' : '#7a4a6a';
+    for (let i = 0; i < cols; i++){
+      const wx = x - w / 2 + (i + 0.5) * (w / cols) - 6 * s;
+      const wy = y - hh + 12 * s;
+      ctx.fillRect(wx - 7 * s, wy, 5 * s, 15 * s);
+      ctx.fillRect(wx + 13 * s, wy, 5 * s, 15 * s);
+    }
+  }
+  if (seed > 0.2){ // door + steps descending into the flood
+    const dx = x + (seed - 0.5) * w * 0.5;
+    ctx.fillStyle = '#6a4230';
+    ctx.fillRect(dx - 8 * s, baseY - 34 * s, 16 * s, 34 * s);
+    ctx.fillStyle = '#ffd98a';
+    ctx.beginPath(); ctx.arc(dx + 4 * s, baseY - 17 * s, 1.8 * s, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = 'rgba(90,70,55,0.9)';
+    ctx.fillRect(dx - 13 * s, baseY, 26 * s, 5 * s);
+    ctx.fillRect(dx - 17 * s, baseY + 6 * s, 34 * s, 5 * s);
+  }
+  if (seed > 0.55){ // laundry line strung from the eave, cloth flapping
+    const lx0 = x - w * 0.42, lx1 = x + w * 0.30, ly = y - hh * 0.62;
+    ctx.strokeStyle = 'rgba(60,45,35,0.7)'; ctx.lineWidth = 1.4;
+    ctx.beginPath(); ctx.moveTo(lx0, ly);
+    ctx.quadraticCurveTo((lx0 + lx1) / 2, ly + 9 * s, lx1, ly); ctx.stroke();
+    const cloth = ['#e8e0f0', '#c94a3a', '#7ab8d9'];
+    for (let i = 0; i < 3; i++){
+      const cx = lx0 + (i + 0.6) * (lx1 - lx0) / 3.4;
+      const flap = Math.sin(t * 4.2 + h.sway + i * 1.6) * 3.4 * s;
+      ctx.fillStyle = cloth[i];
+      ctx.beginPath();
+      ctx.moveTo(cx, ly + 4 * s);
+      ctx.lineTo(cx + 13 * s, ly + 4 * s);
+      ctx.lineTo(cx + 13 * s + flap, ly + 20 * s);
+      ctx.lineTo(cx + flap, ly + 20 * s);
+      ctx.closePath(); ctx.fill();
+    }
+  }
   // Awning over the front, flapping gently.
   if (h.awning){
     const flap = Math.sin(t * 3.4 + h.sway) * 3 * s;
@@ -229,6 +288,17 @@ function drawHouse(ctx, h, x, y, s, t, dayT, waterY){
   ctx.strokeStyle = shade(h.roof, 30);
   ctx.lineWidth = 3 * s;
   ctx.beginPath(); ctx.moveTo(x, y - hh - roofH); ctx.lineTo(x + d * 0.42, y - hh - roofH - d * 0.30); ctx.stroke();
+  if (seed > 0.45){ // dormer window poking through the roof slope
+    const dw = 17 * s, dh = 20 * s, dx = x - dw / 2 + (seed - 0.6) * w * 0.4;
+    const dy = y - hh - roofH * 0.42;
+    ctx.fillStyle = h.wall; ctx.fillRect(dx, dy - dh, dw, dh);
+    ctx.fillStyle = shade(h.roof, -14);
+    ctx.beginPath();
+    ctx.moveTo(dx - 3 * s, dy - dh); ctx.lineTo(dx + dw / 2, dy - dh - 10 * s);
+    ctx.lineTo(dx + dw + 3 * s, dy - dh); ctx.closePath(); ctx.fill();
+    ctx.fillStyle = dayT > 0.4 ? '#ffd98a' : '#f7c873';
+    ctx.fillRect(dx + 3.5 * s, dy - dh + 4 * s, dw - 7 * s, dh - 8 * s);
+  }
   if (h.chimney){
     const cx = x + w * 0.22, cy = y - hh - roofH * 0.72;
     ctx.fillStyle = '#8a6a58';
@@ -358,21 +428,37 @@ function drawCourier(ctx, x, y, s, t, opts){
     ctx.strokeRect(-30, -86, 24, 26);
     ctx.beginPath(); ctx.moveTo(-30, -73); ctx.lineTo(-6, -73); ctx.stroke();
   }
-  // Head, hood, face.
+  // Head, hood, face: big enough to read expression at thumbnail size —
+  // determined eye + brow, open smile, hair tuft, rosy cheek.
   ctx.fillStyle = '#f2c49a';
-  ctx.beginPath(); ctx.arc(4, -104, 15, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.arc(5, -105, 17, 0, Math.PI * 2); ctx.fill();
   ctx.fillStyle = '#f2b63c';
   ctx.beginPath();
-  ctx.arc(1, -106, 17.5, Math.PI * 0.85, Math.PI * 2.05);
-  ctx.quadraticCurveTo(16, -96, 10, -90);
-  ctx.quadraticCurveTo(-12, -92, -15, -100);
+  ctx.arc(0, -108, 19.5, Math.PI * 0.82, Math.PI * 2.02);
+  ctx.quadraticCurveTo(18, -98, 12, -90);
+  ctx.quadraticCurveTo(-14, -92, -17, -101);
   ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = '#d99a28'; ctx.lineWidth = 2.4;
+  ctx.beginPath(); ctx.arc(2, -106, 16.5, Math.PI * 1.15, Math.PI * 1.95); ctx.stroke();
+  // Hair tuft escaping the hood.
+  ctx.strokeStyle = '#5a3a26'; ctx.lineWidth = 3.4; ctx.lineCap = 'round';
+  ctx.beginPath(); ctx.moveTo(12, -119); ctx.quadraticCurveTo(20, -124, 23, -117); ctx.stroke();
+  // Eye with highlight + determined brow.
   ctx.fillStyle = '#2c2c34';
-  ctx.beginPath(); ctx.arc(11, -104, 2.3, 0, Math.PI * 2); ctx.fill();
-  ctx.strokeStyle = '#b5764a'; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.arc(10, -97, 5, 0.2, Math.PI * 0.75); ctx.stroke();
-  ctx.fillStyle = 'rgba(240,140,110,0.55)';
-  ctx.beginPath(); ctx.arc(14, -99, 4.4, 0, Math.PI * 2); ctx.fill();
+  ctx.beginPath(); ctx.ellipse(13, -106, 2.9, 3.6, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  ctx.beginPath(); ctx.arc(14, -107.4, 1.1, 0, Math.PI * 2); ctx.fill();
+  ctx.strokeStyle = '#5a3a26'; ctx.lineWidth = 2.6;
+  ctx.beginPath(); ctx.moveTo(8.5, -112.5); ctx.lineTo(17, -110.5); ctx.stroke();
+  // Nose + open smile.
+  ctx.strokeStyle = '#d99a6a'; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(19, -102); ctx.quadraticCurveTo(21.5, -99.5, 18.5, -98); ctx.stroke();
+  ctx.fillStyle = '#8a4632';
+  ctx.beginPath(); ctx.arc(13.5, -96.5, 5.2, 0.15, Math.PI * 0.85); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(9.6, -97.6, 7.6, 2.2);
+  ctx.fillStyle = 'rgba(240,130,100,0.6)';
+  ctx.beginPath(); ctx.arc(17, -99, 4.6, 0, Math.PI * 2); ctx.fill();
   // Red scarf streaming behind, wave-animated.
   ctx.fillStyle = '#c94a3a';
   ctx.beginPath();

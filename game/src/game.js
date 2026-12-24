@@ -106,7 +106,7 @@ function interact(){
 function applyScene(){
   if (SCENE === 'cover'){
     state.px = 880; state.py = 1260; state.inBoat = true; state.facing = 1;
-    state.carrying = true; state.tide = 0.62; state.dayT = 0.06; state.taskIdx = 0;
+    state.carrying = true; state.tide = 0.86; state.dayT = 0.06; state.taskIdx = 0;
   } else if (SCENE === 'market'){
     state.px = 1150; state.py = 905; state.inBoat = false; state.facing = 1;
     state.carrying = true; state.tide = 0.45; state.dayT = 0.22; state.taskIdx = 1;
@@ -299,7 +299,7 @@ function render(){
 }
 
 function drawPlayer(x, y, s, t){
-  const big = SCENE === 'cover' ? 1.5 : 1.12;
+  const big = SCENE === 'cover' ? 1.95 : 1.12;
   if (state.inBoat){
     drawBoat(ctx, x, y, s * big, t, state.facing);
     drawCourier(ctx, x - 6 * s * big * state.facing, y - 8 * s * big, s * big * 1.06, t, {
@@ -521,7 +521,7 @@ function drawHUD(t){
 
 function drawMinimap(t){
   const mw = 218, mh = 142, mx = W - mw - 18, my = 68;
-  ctx.fillStyle = 'rgba(16,34,54,0.82)';
+  ctx.fillStyle = 'rgba(246,232,200,0.94)';
   ctx.beginPath(); ctx.roundRect(mx, my, mw, mh, 10); ctx.fill();
   ctx.strokeStyle = 'rgba(255,226,160,0.65)';
   ctx.lineWidth = 1.8;
@@ -530,13 +530,13 @@ function drawMinimap(t){
   const sy = v => my + (v / WORLD.h) * mh;
   // District blobs.
   for (const d of DISTRICTS){
-    ctx.fillStyle = d.hue + '55';
+    ctx.fillStyle = d.hue + '99';
     ctx.beginPath();
     ctx.ellipse(sx(d.x), sy(d.y), 30, 17, 0, 0, Math.PI * 2);
     ctx.fill();
   }
   // Buoy route.
-  ctx.strokeStyle = 'rgba(255,205,110,0.75)';
+  ctx.strokeStyle = 'rgba(160,90,30,0.9)';
   ctx.lineWidth = 1.8;
   ctx.setLineDash([3, 4]);
   ctx.beginPath();
@@ -546,7 +546,7 @@ function drawMinimap(t){
   const target = targetLandmark();
   for (const l of LANDMARKS){
     const isTarget = target && target.id === l.id;
-    ctx.fillStyle = isTarget ? '#ffe2a0' : '#f2e6d0';
+    ctx.fillStyle = isTarget ? '#c94a3a' : '#5a4232';
     ctx.beginPath();
     ctx.arc(sx(l.x), sy(l.y), isTarget ? 5 + Math.sin(t * 5) * 1.4 : 3.2, 0, Math.PI * 2);
     ctx.fill();
@@ -555,14 +555,14 @@ function drawMinimap(t){
   ctx.save();
   ctx.translate(sx(state.px), sy(state.py));
   ctx.rotate(Math.atan2(state.vy, state.vx || state.facing));
-  ctx.fillStyle = '#ffdf6b';
+  ctx.fillStyle = '#c94a3a';
   ctx.beginPath();
-  ctx.moveTo(8, 0); ctx.lineTo(-6, -5); ctx.lineTo(-6, 5);
+  ctx.moveTo(9, 0); ctx.lineTo(-6, -5); ctx.lineTo(-6, 5);
   ctx.closePath(); ctx.fill();
   ctx.restore();
   ctx.font = 'bold 13px Georgia, serif';
   ctx.textAlign = 'left';
-  ctx.fillStyle = '#ffe2a0';
+  ctx.fillStyle = '#5a3a1e';
   ctx.fillText('ARCHIPELAGO', mx + 10, my + 18);
 }
 
@@ -637,25 +637,27 @@ function drawMap(t){
 }
 
 function drawCoverTitle(t){
+  // Small strip panel bottom-left: the flooded town and boat are the cover,
+  // the title just labels it. Stats sit on a dark pill so nothing is hidden.
+  const px = 34, py = H - 196, pw = 520, ph = 128;
+  ctx.fillStyle = 'rgba(12,18,32,0.78)';
+  ctx.beginPath(); ctx.roundRect(px, py, pw, ph, 16); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,226,160,0.75)'; ctx.lineWidth = 2; ctx.stroke();
   ctx.textAlign = 'left';
-  ctx.font = 'bold 92px Georgia, serif';
-  ctx.fillStyle = 'rgba(30,16,24,0.65)';
-  ctx.fillText('TIDELINE', 66, 168);
+  ctx.font = 'bold 52px Georgia, serif';
   ctx.fillStyle = '#fff3cf';
-  ctx.fillText('TIDELINE', 62, 164);
-  ctx.font = 'italic 34px Georgia, serif';
-  ctx.fillStyle = 'rgba(30,16,24,0.65)';
-  ctx.fillText('Row the rooftops before high tide.', 68, 216);
+  ctx.fillText('TIDELINE', px + 26, py + 58);
+  ctx.font = 'italic 25px Georgia, serif';
   ctx.fillStyle = '#ffe2a0';
-  ctx.fillText('Row the rooftops before high tide.', 66, 214);
-  ctx.font = '22px Georgia, serif';
-  ctx.fillStyle = '#f2e6d0';
-  ctx.fillText('5 districts · 8 landmarks · 6 deliveries · 1 rising tide', 66, 254);
-  const pulse = 0.72 + Math.sin(t * 3.2) * 0.28;
+  ctx.fillText('Row the rooftops before high tide.', px + 28, py + 92);
+  ctx.font = 'bold 20px Georgia, serif';
+  ctx.fillStyle = '#a8e8ff';
+  ctx.fillText('5 districts · 8 landmarks · 6 deliveries · 1 rising tide', px + 28, py + 118);
+  const pulse = 0.75 + Math.sin(t * 3.2) * 0.25;
   ctx.globalAlpha = pulse;
-  ctx.font = 'bold 25px Georgia, serif';
+  ctx.font = 'bold 24px Georgia, serif';
   ctx.fillStyle = '#fff3cf';
-  ctx.fillText('Press any key to row', 66, H - 64);
+  ctx.fillText('Press any key to row', px + pw + 30, H - 84);
   ctx.globalAlpha = 1;
 }
 
