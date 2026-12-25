@@ -55,8 +55,10 @@ function mulberry(seed){
 function buildTown(){
   const rnd = mulberry(20261224);
   const houses = [];
-  const roofColors = ['#b5523c','#c96f4a','#a84a3a','#c25e46','#9c5a44','#b96a4e'];
-  const wallColors = ['#e8d5b0','#dfc69a','#f0e0bc','#e2cfae','#d9be92'];
+  const roofColors = ['#b5523c','#c96f4a','#a84a3a','#c25e46','#9c5a44','#b96a4e',
+    '#3f7a7a','#5a6a8a','#7a4a6a','#8a5a3a','#4a7a5a','#c94a3a'];
+  const wallColors = ['#e8d5b0','#dfc69a','#f0e0bc','#e2cfae','#d9be92',
+    '#e8c8b0','#cfe0cc','#e8d0d8','#d8e2e8','#f2d8a0'];
   for (const d of DISTRICTS){
     const n = d.id === 'lighthouse' ? 7 : 26;
     for (let i = 0; i < n; i++){
@@ -76,6 +78,7 @@ function buildTown(){
         awning: rnd() < 0.4,
         lit: rnd() < 0.75,
         sway: rnd() * Math.PI * 2,
+        variant: rnd(),
         district: d.id,
       });
     }

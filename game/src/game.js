@@ -105,7 +105,7 @@ function interact(){
 // Scene presets for screenshots and the opening frame.
 function applyScene(){
   if (SCENE === 'cover'){
-    state.px = 880; state.py = 1260; state.inBoat = true; state.facing = 1;
+    state.px = 988; state.py = 1330; state.inBoat = true; state.facing = 1;
     state.carrying = true; state.tide = 0.86; state.dayT = 0.06; state.taskIdx = 0;
   } else if (SCENE === 'market'){
     state.px = 1150; state.py = 905; state.inBoat = false; state.facing = 1;
@@ -116,7 +116,7 @@ function applyScene(){
     state.carrying = true; state.tide = 0.5; state.dayT = 0.3; state.taskIdx = 3;
     state.score = 210;
   } else if (SCENE === 'night'){
-    state.px = 1900; state.py = 640; state.inBoat = true; state.facing = 1;
+    state.px = 1975; state.py = 665; state.inBoat = true; state.facing = 1;
     state.carrying = true; state.tide = 0.88; state.dayT = 0.92;
     state.taskIdx = 5; state.score = 340; state.storm = 1;
   }
@@ -206,6 +206,7 @@ function render(){
   const pal = palette(state.dayT);
   const cam = camera();
   drawSky(ctx, W, H, pal, state.dayT, t, cam.x);
+  drawFarTown(ctx, W, H, pal, state.dayT, t, cam.x);
   drawWater(ctx, W, H, pal, t, cam.x, cam.y, state.tide);
 
   // Depth scale: things lower in the world are nearer and bigger.
@@ -237,6 +238,12 @@ function render(){
   for (const b of TOWN.buoys) drawables.push({ y: b.y, kind: 'buoy', o: b });
   for (const f of TOWN.folk) drawables.push({ y: f.y + 60, kind: 'folk', o: f });
   for (const l of LANDMARKS) drawables.push({ y: l.y + 8, kind: 'landmark', o: l });
+  // Neighbours rowing their own errands — the town is inhabited.
+  const npcs = [
+    { x: 1290 + Math.sin(t * 0.11) * 150, y: 1335 + Math.cos(t * 0.09) * 36, facing: Math.cos(t * 0.11) >= 0 ? 1 : -1, coat: '#5a8ac9', s: 0.78 },
+    { x: 640 + Math.cos(t * 0.08) * 190, y: 1015 + Math.sin(t * 0.10) * 30, facing: Math.sin(t * 0.08) >= 0 ? -1 : 1, coat: '#c97ab5', s: 0.55 },
+  ];
+  for (const n of npcs) drawables.push({ y: n.y + 2, kind: 'npc', o: n });
   drawables.push({ y: state.py + 4, kind: 'player', o: null });
   drawables.sort((a, b) => a.y - b.y);
 
@@ -258,9 +265,28 @@ function render(){
       drawFolk(ctx, o, x, y, s * 0.9, t);
     } else if (d.kind === 'landmark'){
       drawLandmark(o, x, y, s, t);
+    } else if (d.kind === 'npc'){
+      drawNpcBoat(ctx, x, y, s * o.s * 1.5, t, o.facing, o.coat);
     } else if (d.kind === 'player'){
       drawPlayer(x, y, s, t);
     }
+  }
+
+  // Tide surge rolling over the low streets, then the near foreground
+  // plane cropping the frame edges. Both stay clear of the hero.
+  drawSurge(ctx, W, H, t, state.tide, state.dayT);
+  drawForeground(ctx, W, H, t, cam.x, state.dayT);
+  // Vignette + faint moving grain for a printed-illustration feel.
+  const vg = ctx.createRadialGradient(W / 2, H / 2, H * 0.42, W / 2, H / 2, H * 0.98);
+  vg.addColorStop(0, 'rgba(10,10,26,0)');
+  vg.addColorStop(1, 'rgba(10,10,26,0.34)');
+  ctx.fillStyle = vg;
+  ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = 'rgba(255,244,220,0.05)';
+  for (let i = 0; i < 130; i++){
+    const gx = (i * 197.3 + Math.sin(t * 7 + i) * 3) % W;
+    const gy = (i * 131.7 + Math.cos(t * 6 + i * 2) * 3) % H;
+    ctx.fillRect(gx, gy, 1.6, 1.6);
   }
 
   // Particles (splashes, rain, delivery sparkles).
@@ -304,7 +330,7 @@ function drawPlayer(x, y, s, t){
     drawBoat(ctx, x, y, s * big, t, state.facing);
     drawCourier(ctx, x - 6 * s * big * state.facing, y - 8 * s * big, s * big * 1.06, t, {
       facing: state.facing, rowing: state.moving || SCENE !== 'play' ? 1 : 0.35,
-      carrying: state.carrying,
+      carrying: state.carrying, alarm: state.tide > 0.72 ? 1 : 0,
     });
   } else {
     // Rooftop planks underfoot.
@@ -312,7 +338,7 @@ function drawPlayer(x, y, s, t){
     ctx.fillRect(x - 90 * s, y - 4, 180 * s, 9 * s);
     ctx.fillStyle = '#a8763e';
     for (let i = 0; i < 6; i++) ctx.fillRect(x - 90 * s + i * 31 * s, y - 4, 26 * s, 9 * s);
-    drawCourier(ctx, x, y - 4, s * 1.25, t, {
+    drawCourier(ctx, x, y - 4, s * (SCENE === 'market' ? 1.55 : 1.25), t, {
       facing: state.facing, walking: state.moving || SCENE === 'market' ? 1 : 0,
       carrying: state.carrying,
     });
@@ -452,33 +478,33 @@ function drawLandmark(l, x, y, s, t){
 
 function drawHUD(t){
   // Thin top strip only — the world stays the subject.
-  ctx.fillStyle = 'rgba(14,20,36,0.72)';
-  ctx.fillRect(0, 0, W, 54);
+  ctx.fillStyle = 'rgba(14,20,36,0.66)';
+  ctx.fillRect(0, 0, W, 44);
   ctx.fillStyle = 'rgba(255,226,160,0.5)';
-  ctx.fillRect(0, 54, W, 2);
+  ctx.fillRect(0, 44, W, 2);
   ctx.textAlign = 'left';
-  ctx.font = 'bold 27px Georgia, serif';
+  ctx.font = 'bold 23px Georgia, serif';
   ctx.fillStyle = '#ffe2a0';
-  ctx.fillText('TIDELINE', 22, 37);
+  ctx.fillText('TIDELINE', 20, 30);
   const task = currentTask();
-  ctx.font = '20px Georgia, serif';
+  ctx.font = '18px Georgia, serif';
   ctx.fillStyle = '#f2e6d0';
   if (state.done){
-    ctx.fillText('All 6 deliveries done — the lamp is lit!', 196, 36);
+    ctx.fillText('All 6 deliveries done — the lamp is lit!', 172, 30);
   } else if (task){
     const target = targetLandmark();
     const dist = Math.round(Math.hypot(state.px - target.x, state.py - target.y) / 10);
     const label = state.carrying
       ? `${task.verb} the ${task.item} → ${target.name}  (${dist}m)`
       : `Pick up the ${task.item} at ${target.name}  (${dist}m)`;
-    ctx.fillText(`Task ${state.taskIdx + 1}/6 · ${label}`, 196, 36);
+    ctx.fillText(`Task ${state.taskIdx + 1}/6 · ${label}`, 172, 30);
   }
   ctx.textAlign = 'right';
   ctx.font = 'bold 23px Georgia, serif';
   ctx.fillStyle = '#a8e8a0';
-  ctx.fillText(`★ ${state.score}`, W - 196, 37);
+  ctx.fillText(`★ ${state.score}`, W - 196, 31);
   // Tide gauge: minutes to high tide, water filling the bar.
-  const gx = W - 172, gy = 12, gw = 148, gh = 30;
+  const gx = W - 172, gy = 8, gw = 148, gh = 28;
   ctx.fillStyle = 'rgba(255,255,255,0.14)';
   ctx.fillRect(gx, gy, gw, gh);
   const grad = ctx.createLinearGradient(gx, gy, gx + gw, gy);
@@ -493,7 +519,8 @@ function drawHUD(t){
   ctx.fillStyle = '#fff3cf';
   const mins = Math.max(0, Math.round((1 - state.tide) * 42));
   ctx.fillText(state.tideDir > 0 ? `🌊 HIGH TIDE ${mins}m` : '🌊 TIDE FALLING', gx + gw / 2, gy + 21);
-  // Bottom hint strip.
+  // Bottom hint strip (hidden on the cover: the scene is the poster).
+  if (SCENE === 'cover' && !state.started){ drawMinimap(t); return; }
   ctx.fillStyle = 'rgba(14,20,36,0.55)';
   ctx.fillRect(0, H - 38, W, 38);
   ctx.font = '17px Georgia, serif';
@@ -520,8 +547,9 @@ function drawHUD(t){
 }
 
 function drawMinimap(t){
-  const mw = 218, mh = 142, mx = W - mw - 18, my = 68;
-  ctx.fillStyle = 'rgba(246,232,200,0.94)';
+  if (SCENE === 'cover' && !state.started) return; // cover stays a poster
+  const mw = 152, mh = 100, mx = W - mw - 16, my = 56;
+  ctx.fillStyle = 'rgba(246,232,200,0.84)';
   ctx.beginPath(); ctx.roundRect(mx, my, mw, mh, 10); ctx.fill();
   ctx.strokeStyle = 'rgba(255,226,160,0.65)';
   ctx.lineWidth = 1.8;
@@ -532,7 +560,7 @@ function drawMinimap(t){
   for (const d of DISTRICTS){
     ctx.fillStyle = d.hue + '99';
     ctx.beginPath();
-    ctx.ellipse(sx(d.x), sy(d.y), 30, 17, 0, 0, Math.PI * 2);
+    ctx.ellipse(sx(d.x), sy(d.y), 21, 12, 0, 0, Math.PI * 2);
     ctx.fill();
   }
   // Buoy route.
@@ -560,10 +588,10 @@ function drawMinimap(t){
   ctx.moveTo(9, 0); ctx.lineTo(-6, -5); ctx.lineTo(-6, 5);
   ctx.closePath(); ctx.fill();
   ctx.restore();
-  ctx.font = 'bold 13px Georgia, serif';
+  ctx.font = 'bold 10px Georgia, serif';
   ctx.textAlign = 'left';
   ctx.fillStyle = '#5a3a1e';
-  ctx.fillText('ARCHIPELAGO', mx + 10, my + 18);
+  ctx.fillText('ARCHIPELAGO', mx + 8, my + 14);
 }
 
 function drawMap(t){
@@ -637,27 +665,19 @@ function drawMap(t){
 }
 
 function drawCoverTitle(t){
-  // Small strip panel bottom-left: the flooded town and boat are the cover,
-  // the title just labels it. Stats sit on a dark pill so nothing is hidden.
-  const px = 34, py = H - 196, pw = 520, ph = 128;
-  ctx.fillStyle = 'rgba(12,18,32,0.78)';
-  ctx.beginPath(); ctx.roundRect(px, py, pw, ph, 16); ctx.fill();
-  ctx.strokeStyle = 'rgba(255,226,160,0.75)'; ctx.lineWidth = 2; ctx.stroke();
+  // One small pill only: the title already lives in the thin HUD strip.
+  // The flooded town, surge and hero are the poster.
+  const label = 'Row the rooftops before high tide  ·  press any key';
+  ctx.font = 'italic bold 19px Georgia, serif';
+  const tw = ctx.measureText(label).width + 40;
+  const px = 26, py = H - 58;
+  ctx.fillStyle = 'rgba(12,18,32,0.62)';
+  ctx.beginPath(); ctx.roundRect(px, py, tw, 38, 19); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,226,160,0.55)'; ctx.lineWidth = 1.6; ctx.stroke();
   ctx.textAlign = 'left';
-  ctx.font = 'bold 52px Georgia, serif';
+  ctx.globalAlpha = 0.82 + Math.sin(t * 3.2) * 0.18;
   ctx.fillStyle = '#fff3cf';
-  ctx.fillText('TIDELINE', px + 26, py + 58);
-  ctx.font = 'italic 25px Georgia, serif';
-  ctx.fillStyle = '#ffe2a0';
-  ctx.fillText('Row the rooftops before high tide.', px + 28, py + 92);
-  ctx.font = 'bold 20px Georgia, serif';
-  ctx.fillStyle = '#a8e8ff';
-  ctx.fillText('5 districts · 8 landmarks · 6 deliveries · 1 rising tide', px + 28, py + 118);
-  const pulse = 0.75 + Math.sin(t * 3.2) * 0.25;
-  ctx.globalAlpha = pulse;
-  ctx.font = 'bold 24px Georgia, serif';
-  ctx.fillStyle = '#fff3cf';
-  ctx.fillText('Press any key to row', px + pw + 30, H - 84);
+  ctx.fillText(label, px + 20, py + 25);
   ctx.globalAlpha = 1;
 }
 
