@@ -11,9 +11,15 @@ and finish all 6 deliveries before high tide swallows the lanes.
   and lamp oil for the lighthouse before the storm
 - Living tide cycle that floods low streets, a day-to-night arc, and a
   storm finale with a rotating lighthouse beam
+- A physical tide surge rolls in from the left as the clock rises —
+  curling foam lip, spray, floating furniture, fleeing birds — while
+  neighbours row their own lantern boats past you
+- Three parallax planes (foggy far town, rooftop midground, dark near
+  roofs and canopy framing the shot), varied houses with grain, flower
+  pots, laundry and window-light reflections shimmering on the water
 - Animated water with sun glint, parallax clouds and birds, swaying
   awnings, chimney smoke, waving townsfolk, squash-and-stretch rowing,
-  splash particles, floating score text, and a living HUD strip
+  splash particles, floating score text, and a thin living HUD strip
 - Minimap plus a full parchment map (M) with route, landmarks, task marker
 - Keyboard (WASD/arrows, E interact, B boat/on foot, M map), fully offline
 
