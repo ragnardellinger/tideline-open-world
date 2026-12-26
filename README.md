@@ -15,8 +15,12 @@ and finish all 6 deliveries before high tide swallows the lanes.
   curling foam lip, spray, floating furniture, fleeing birds — while
   neighbours row their own lantern boats past you
 - Three parallax planes (foggy far town, rooftop midground, dark near
-  roofs and canopy framing the shot), varied houses with grain, flower
-  pots, laundry and window-light reflections shimmering on the water
+  roofs and canopy framing the shot), varied houses with flower pots,
+  laundry and window-light reflections shimmering on the water
+- Painterly procedural texture throughout: brush-dab plaster and
+  scalloped roof tiles, leaf-cluster canopies, a surge face of flow
+  streaks, bubbles and foam lace, and layered current ribbons with
+  broken sun glints instead of flat fills
 - Animated water with sun glint, parallax clouds and birds, swaying
   awnings, chimney smoke, waving townsfolk, squash-and-stretch rowing,
   splash particles, floating score text, and a thin living HUD strip
