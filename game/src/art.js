@@ -6,6 +6,30 @@
 function lerp(a, b, t){ return a + (b - a) * t; }
 function clamp(v, lo, hi){ return v < lo ? lo : v > hi ? hi : v; }
 
+// Painterly texture system (v4): deterministic hash-scattered brush dabs.
+// Same seed -> same dabs every frame (no boiling), optional drift slides
+// the field for flowing water. Caller clips to the shape being painted.
+function hash01(n){ const v = Math.sin(n * 127.1 + 311.7) * 43758.5453; return v - Math.floor(v); }
+function dab(ctx, x, y, rx, ry, rot, color, alpha){
+  ctx.globalAlpha = alpha; ctx.fillStyle = color;
+  ctx.beginPath(); ctx.ellipse(x, y, rx, ry, rot, 0, Math.PI * 2); ctx.fill();
+  ctx.globalAlpha = 1;
+}
+function brushField(ctx, x, y, w, h, count, seed, colors, a0, a1, size, flat, rot, drift){
+  ctx.save();
+  for (let i = 0; i < count; i++){
+    const u = hash01(seed + i * 3.17), v = hash01(seed * 1.71 + i * 5.31);
+    const r = size * (0.45 + hash01(seed * 2.3 + i * 7.77) * 1.15);
+    const px = x + ((u * w + (drift || 0)) % w);
+    ctx.globalAlpha = a0 + hash01(seed * 3.9 + i * 1.93) * (a1 - a0);
+    ctx.fillStyle = colors[i % colors.length];
+    ctx.beginPath();
+    ctx.ellipse(px, y + v * h, r, r * flat, rot + (hash01(seed + i * 9.1) - 0.5) * 0.7, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.restore();
+}
+
 // dayT: 0 = sunset, 1 = deep night. Palettes blend between the two.
 function palette(dayT){
   const mix = (c1, c2) => {
@@ -42,6 +66,15 @@ function drawSky(ctx, W, H, pal, dayT, t, camX){
   ctx.fillRect(sunX - sunR * 4.2, sunY - sunR * 4.2, sunR * 8.4, sunR * 8.4);
   ctx.fillStyle = pal.sun;
   ctx.beginPath(); ctx.arc(sunX, sunY, sunR, 0, Math.PI * 2); ctx.fill();
+  // Painterly sky wash: broad broken brush bands, warm near the sun side,
+  // mauve in shadow — the flat gradient stops reading as a backdrop fill.
+  brushField(ctx, -40, 0, W + 80, H * 0.60, 42, 11.3,
+    dayT < 0.5 ? ['#e88a6a', '#c95f74', '#f7b267', '#8a557f', '#e8a37a']
+               : ['#24365e', '#16244a', '#31497e', '#0d1530'],
+    0.02, 0.05, 32, 0.16, -0.07, -t * 3);
+  brushField(ctx, W * 0.42, H * 0.06, W * 0.62, H * 0.44, 20, 23.7,
+    dayT < 0.5 ? ['#ffd98a', '#ffb36b'] : ['#9fb8e8'],
+    0.02, 0.05, 30, 0.20, -0.10, -t * 2);
   // Stars fade in at night.
   if (dayT > 0.35){
     ctx.fillStyle = `rgba(255,255,255,${(dayT - 0.35) * 1.2})`;
@@ -105,9 +138,9 @@ function drawWater(ctx, W, H, pal, t, camX, camY, tide){
     const y = horizon + row * row * (H - horizon);
     const spread = 26 + row * 300;
     const cx = W * 0.78 - camX * 0.02 + Math.sin(i * 12.9 + t * 1.7) * spread * 0.5;
-    const len = 14 + row * 90 * (0.5 + 0.5 * Math.sin(i * 7.3 + t * 2.6));
+    const len = 12 + row * 54 * (0.5 + 0.5 * Math.sin(i * 7.3 + t * 2.6));
     ctx.strokeStyle = pal.glint;
-    ctx.globalAlpha = 0.06 + row * 0.20;
+    ctx.globalAlpha = 0.04 + row * 0.12;
     ctx.lineWidth = 1.6 + row * 2.6;
     ctx.beginPath(); ctx.moveTo(cx - len / 2, y); ctx.lineTo(cx + len / 2, y); ctx.stroke();
   }
@@ -125,29 +158,64 @@ function drawWater(ctx, W, H, pal, t, camX, camY, tide){
     ctx.lineTo(W, by2 + 26); ctx.lineTo(0, by2 + 26);
     ctx.closePath(); ctx.fill();
   }
-  ctx.strokeStyle = 'rgba(255,255,255,0.08)';
-  ctx.lineWidth = 1.6;
-  for (let i = 0; i < 42; i++){
-    const wx = ((i * 211.7 - camX * 0.92) % (W + 160) + W + 160) % (W + 160) - 80;
-    const wy = horizon + 14 + ((i * 61.3 - camY * 0.4) % (H - horizon - 20) + H) % (H - horizon - 20);
-    const wlen = 16 + (i % 5) * 9 + Math.sin(t * 2 + i) * 5;
+  // Layered current, not uniform dashes: broad depth patches, sinuous
+  // ribbons at two speeds, broken glint arcs, foam flecks.
+  brushField(ctx, -60, horizon + 6, W + 120, H - horizon - 6, 18, 41.9,
+    ['#1d4a63', '#5fa8b4', '#2e6a80', '#7ab8b0'], 0.06, 0.13, 60, 0.15, -0.03, -camX * 0.85 - t * 9);
+  for (let band = 0; band < 4; band++){
+    const by3 = horizon + 34 + band * ((H - horizon) / 4.2);
+    for (const [wd, al, col] of [[11, 0.06, 'rgba(140,210,205,1)'], [4, 0.09, 'rgba(220,245,240,1)']]){
+      ctx.save(); ctx.globalAlpha = al; ctx.strokeStyle = col;
+      ctx.lineWidth = wd; ctx.lineCap = 'round';
+      ctx.beginPath();
+      for (let x = -30; x <= W + 30; x += 34){
+        const yy = by3 + Math.sin(x * 0.006 + t * (0.7 + band * 0.3) + band * 2.2 - camX * 0.005) * 11
+                 + Math.sin(x * 0.021 - t * 1.4 + band) * 3;
+        x === -30 ? ctx.moveTo(x, yy) : ctx.lineTo(x, yy);
+      }
+      ctx.stroke(); ctx.restore();
+    }
+  }
+  // Broken glint arcs: varied length/curve/alpha, warm near the sun path,
+  // each arc split by a gap so no two strokes read as the same dash stamp.
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 46; i++){
+    const wx = ((hash01(i * 3.7) * (W + 220) - camX * 0.92 - t * (6 + hash01(i) * 14)) % (W + 220) + W + 220) % (W + 220) - 110;
+    const depth = hash01(i * 7.13 + 2);
+    const wy = horizon + 12 + depth * depth * (H - horizon - 24);
+    const wlen = (10 + hash01(i * 5.3) * 30) * (0.55 + depth * 0.8);
+    const lift = 2 + hash01(i * 9.7) * 6 * (0.5 + depth);
+    const warm = Math.abs(wx - (W * 0.78 - camX * 0.02)) < W * 0.20;
+    ctx.strokeStyle = warm ? pal.glint : 'rgba(235,248,250,1)';
+    ctx.globalAlpha = 0.03 + hash01(i * 4.1) * 0.08 + depth * 0.03;
+    ctx.lineWidth = 1.2 + depth * 2.4;
+    const gapAt = 0.35 + hash01(i * 6.9) * 0.3;
     ctx.beginPath();
     ctx.moveTo(wx, wy);
-    ctx.quadraticCurveTo(wx + wlen / 2, wy - 3.5, wx + wlen, wy);
+    ctx.quadraticCurveTo(wx + wlen * gapAt * 0.5, wy - lift, wx + wlen * gapAt, wy);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(wx + wlen * (gapAt + 0.16), wy + 1);
+    ctx.quadraticCurveTo(wx + wlen * 0.85, wy - lift * 0.8, wx + wlen, wy + 1);
     ctx.stroke();
   }
+  ctx.globalAlpha = 1;
+  brushField(ctx, -40, horizon + 16, W + 80, H - horizon - 20, 26, 67.1,
+    ['#ffffff', '#dff4f2'], 0.04, 0.14, 4, 0.42, 0, -camX * 0.92 - t * 16);
   // Rising tide: rolling surge bands with white foam crests, stronger and
   // higher the fuller the tide — the street level is visibly being eaten.
   for (let band = 0; band < 3; band++){
     const by = horizon + 26 + band * 52 + Math.sin(t * 1.6 + band * 2.1) * 7 - tide * 30;
     ctx.strokeStyle = `rgba(255,255,255,${0.28 + tide * 0.4 - band * 0.08})`;
     ctx.lineWidth = 3.4 - band * 0.7;
-    ctx.beginPath();
+    ctx.lineCap = 'round';
     for (let x = 0; x <= W; x += 26){
+      if (hash01(band * 31.7 + Math.floor((x + t * 40) / 26) * 3.3) < 0.30) continue; // broken crest
       const yy = by + Math.sin(x * 0.016 + t * 2.6 + band * 1.7) * (6 + tide * 7);
-      x === 0 ? ctx.moveTo(x, yy) : ctx.lineTo(x, yy);
+      const yy2 = by + Math.sin((x + 26) * 0.016 + t * 2.6 + band * 1.7) * (6 + tide * 7);
+      ctx.beginPath(); ctx.moveTo(x, yy);
+      ctx.quadraticCurveTo(x + 13, (yy + yy2) / 2 - 3, x + 26, yy2); ctx.stroke();
     }
-    ctx.stroke();
     // Foam blobs riding the crest.
     ctx.fillStyle = `rgba(255,255,255,${0.35 + tide * 0.35})`;
     for (let i = 0; i < 16; i++){
@@ -202,11 +270,20 @@ function drawHouse(ctx, h, x, y, s, t, dayT, waterY){
   ctx.fill();
   ctx.restore();
   // Walls (front + side for oblique depth).
+  const sidePath = () => {
+    ctx.beginPath();
+    ctx.moveTo(x + w / 2, y - hh); ctx.lineTo(x + w / 2 + d * 0.42, y - hh - d * 0.30);
+    ctx.lineTo(x + w / 2 + d * 0.42, baseY - d * 0.30); ctx.lineTo(x + w / 2, baseY);
+    ctx.closePath();
+  };
   ctx.fillStyle = shade(h.wall, -18);
-  ctx.beginPath();
-  ctx.moveTo(x + w / 2, y - hh); ctx.lineTo(x + w / 2 + d * 0.42, y - hh - d * 0.30);
-  ctx.lineTo(x + w / 2 + d * 0.42, baseY - d * 0.30); ctx.lineTo(x + w / 2, baseY);
-  ctx.closePath(); ctx.fill();
+  sidePath(); ctx.fill();
+  ctx.save(); sidePath(); ctx.clip();
+  brushField(ctx, x + w / 2, y - hh - d * 0.3, d * 0.45, hh + d * 0.4,
+    Math.round(9 * s) + 3, h.sway * 131 + 7,
+    ['rgba(70,44,66,1)', 'rgba(255,196,140,1)', 'rgba(120,90,70,1)'],
+    0.05, 0.12, 8 * s, 0.6, 0.2);
+  ctx.restore();
   ctx.fillStyle = h.wall;
   ctx.fillRect(x - w / 2, y - hh, w, hh + d * 0.4);
   // Plaster grain + sun-side warm wash (light from upper right).
@@ -218,12 +295,25 @@ function drawHouse(ctx, h, x, y, s, t, dayT, waterY){
   wash.addColorStop(1, 'rgba(255,196,130,0.30)');
   ctx.fillStyle = wash;
   ctx.fillRect(x - w / 2, y - hh, w, hh + d * 0.4);
-  for (let i = 0; i < 26; i++){
-    const gx = x - w / 2 + ((Math.sin(h.sway * 91 + i * 37.7) * 0.5 + 0.5) * w);
-    const gy = y - hh + ((Math.cos(h.sway * 57 + i * 23.3) * 0.5 + 0.5) * (hh + d * 0.4));
-    ctx.fillStyle = i % 3 ? 'rgba(120,90,60,0.13)' : 'rgba(255,255,255,0.16)';
-    ctx.fillRect(gx, gy, 2.6 * s, 2.6 * s);
+  // Painterly plaster: warm/cool brush dabs, rain drips, damp foot,
+  // shadow pooling under the eave. Seed is per-house so no two walls match.
+  brushField(ctx, x - w / 2, y - hh, w, hh + d * 0.4,
+    Math.round(18 * s) + 5, h.sway * 197 + 3,
+    ['rgba(255,224,180,1)', 'rgba(190,130,90,1)', 'rgba(110,76,96,1)', 'rgba(255,255,246,1)'],
+    0.04, 0.10, 8 * s, 0.58, 0.12);
+  ctx.strokeStyle = 'rgba(96,70,58,0.20)'; ctx.lineWidth = 1.6 * s; ctx.lineCap = 'round';
+  for (let i = 0; i < 4; i++){
+    const dx2 = x - w / 2 + hash01(h.sway * 61 + i * 13.7) * w;
+    const dy2 = y - hh + hash01(h.sway * 43 + i * 7.9) * hh * 0.4;
+    ctx.beginPath(); ctx.moveTo(dx2, dy2);
+    ctx.lineTo(dx2 + Math.sin(h.sway + i) * 2 * s, dy2 + (16 + hash01(i + h.sway) * 26) * s); ctx.stroke();
   }
+  const eave = ctx.createLinearGradient(0, y - hh, 0, y - hh + 17 * s);
+  eave.addColorStop(0, 'rgba(60,36,52,0.34)'); eave.addColorStop(1, 'rgba(60,36,52,0)');
+  ctx.fillStyle = eave; ctx.fillRect(x - w / 2, y - hh, w, 17 * s);
+  const damp = ctx.createLinearGradient(0, baseY - 30 * s, 0, baseY + 4);
+  damp.addColorStop(0, 'rgba(46,90,100,0)'); damp.addColorStop(1, 'rgba(46,90,100,0.38)');
+  ctx.fillStyle = damp; ctx.fillRect(x - w / 2, baseY - 30 * s, w, 34 * s);
   ctx.restore();
   // Waterline stain + lapping foam at the wall base.
   const lap = waterY;
@@ -248,13 +338,27 @@ function drawHouse(ctx, h, x, y, s, t, dayT, waterY){
       const wy = y - hh + 12 * s + r * hh * 0.42;
       if (wy + 14 * s > baseY - 4) continue;
       const litWin = h.lit && ((i * 2 + r + Math.floor(vSeed * 5)) % 3 !== 0);
+      if (litWin) dab(ctx, wx + 6 * s, wy + 7.5 * s, 15 * s, 13 * s, 0,
+                      dayT > 0.4 ? '#ffca7a' : '#ffb36b', 0.30);
       ctx.fillStyle = litWin
         ? (dayT > 0.4 ? '#ffd98a' : '#f7c873')
         : 'rgba(40,50,70,0.75)';
       ctx.fillRect(wx, wy, 12 * s, 15 * s);
-      ctx.strokeStyle = 'rgba(90,60,40,0.8)';
+      if (litWin){ // uneven lamplight inside the pane
+        dab(ctx, wx + 4 * s, wy + 11 * s, 5 * s, 4 * s, 0, '#fff0c0', 0.55);
+        dab(ctx, wx + 9 * s, wy + 4 * s, 4 * s, 3.4 * s, 0, '#e89a4a', 0.45);
+      } else {
+        dab(ctx, wx + 8 * s, wy + 4 * s, 4.4 * s, 3 * s, -0.5, '#bcd4e8', 0.35);
+      }
+      ctx.strokeStyle = 'rgba(90,60,40,0.85)';
       ctx.lineWidth = 1.4;
       ctx.strokeRect(wx, wy, 12 * s, 15 * s);
+      ctx.beginPath();
+      ctx.moveTo(wx + 6 * s, wy); ctx.lineTo(wx + 6 * s, wy + 15 * s);
+      ctx.moveTo(wx, wy + 7.5 * s); ctx.lineTo(wx + 12 * s, wy + 7.5 * s);
+      ctx.stroke();
+      ctx.fillStyle = 'rgba(90,60,40,0.55)';
+      ctx.fillRect(wx - 2 * s, wy + 15 * s, 16 * s, 2.6 * s);
     }
   }
   // Per-house variation so the town stops reading as one repeated stamp:
@@ -353,16 +457,36 @@ function drawHouse(ctx, h, x, y, s, t, dayT, waterY){
   ctx.lineTo(x + ridgeHalf, y - hh - roofH);
   ctx.lineTo(x + w / 2 + 5 * s, y - hh + 3 * s);
   ctx.closePath(); ctx.fill();
-  // Tile grain on the sun slope.
+  // Painterly tiles: scalloped rows following the slope, brush dabs in
+  // sun/shadow tones, warm wash on the sun side. Clipped to the roof.
   ctx.save();
   ctx.clip();
-  for (let i = 0; i < 18; i++){
-    const gx = x - w / 2 + ((Math.sin(h.sway * 71 + i * 41.3) * 0.5 + 0.5) * w);
-    const gy = y - hh - ((Math.cos(h.sway * 43 + i * 29.1) * 0.5 + 0.5) * roofH);
-    ctx.fillStyle = i % 3 ? 'rgba(0,0,0,0.13)' : 'rgba(255,220,180,0.18)';
-    ctx.fillRect(gx, gy, 4.4 * s, 2.6 * s);
+  const slope = ctx.createLinearGradient(x - w / 2, 0, x + w / 2, 0);
+  slope.addColorStop(0, 'rgba(56,32,58,0.30)');
+  slope.addColorStop(0.58, 'rgba(255,190,130,0)');
+  slope.addColorStop(1, 'rgba(255,205,150,0.34)');
+  ctx.fillStyle = slope;
+  ctx.fillRect(x - w / 2 - 6 * s, y - hh - roofH - 4 * s, w + 12 * s, roofH + 10 * s);
+  brushField(ctx, x - w / 2, y - hh - roofH, w, roofH + 4 * s,
+    Math.round(15 * s) + 4, h.sway * 271 + 5,
+    ['rgba(255,224,180,1)', 'rgba(40,24,44,1)', 'rgba(255,255,246,1)'],
+    0.05, 0.12, 8 * s, 0.42, -0.35);
+  ctx.lineWidth = 1.7 * s;
+  for (let row = 0; row < 3; row++){
+    const ry = y - hh + 2 * s - row * (roofH / 3.6);
+    const off = (row % 2) * 7 * s + hash01(h.sway * 17 + row) * 5 * s;
+    ctx.strokeStyle = row % 2 ? 'rgba(30,18,36,0.30)' : 'rgba(255,230,200,0.22)';
+    for (let tx = x - w / 2 - 8 * s + off; tx < x + w / 2 + 8 * s; tx += 14 * s){
+      ctx.beginPath();
+      ctx.arc(tx, ry, 7 * s, Math.PI * 0.08, Math.PI * 0.92);
+      ctx.stroke();
+    }
   }
   ctx.restore();
+  ctx.strokeStyle = 'rgba(40,24,36,0.45)'; ctx.lineWidth = 2.4 * s; ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(x - w / 2 - 5 * s, y - hh + 3 * s); ctx.lineTo(x + w / 2 + 5 * s, y - hh + 3 * s);
+  ctx.stroke();
   ctx.strokeStyle = 'rgba(0,0,0,0.18)';
   ctx.lineWidth = 1.3;
   for (let i = 1; i <= 3; i++){
@@ -433,6 +557,18 @@ function drawTree(ctx, tr, x, y, s, t){
             (20 - i * 2) * s, 0, Math.PI * 2);
     ctx.fill();
   }
+  // Leaf-cluster dabs: dark heart, sunlit rim on the upper right.
+  ctx.save();
+  ctx.beginPath();
+  ctx.ellipse(x + sway, y - 66 * s, 42 * s, 32 * s, 0, 0, Math.PI * 2);
+  ctx.clip();
+  brushField(ctx, x + sway - 42 * s, y - 98 * s, 84 * s, 64 * s,
+    Math.round(26 * s) + 6, tr.sway * 337 + 9,
+    ['#2c5a36', '#5f9a52', '#86b85e', '#3f7a4a'], 0.22, 0.50, 5.6 * s, 0.72, 0.3);
+  brushField(ctx, x + sway + 2 * s, y - 98 * s, 42 * s, 34 * s,
+    Math.round(10 * s) + 3, tr.sway * 401 + 13,
+    ['#c9d97a', '#ffb36b'], 0.18, 0.42, 4.6 * s, 0.7, 0.3);
+  ctx.restore();
 }
 
 function drawBuoy(ctx, b, x, y, s, t, active){
@@ -493,6 +629,15 @@ function drawCourier(ctx, x, y, s, t, opts){
   ctx.quadraticCurveTo(10, -98, 16, -84);
   ctx.quadraticCurveTo(20, -55, 17, -30);
   ctx.closePath(); ctx.fill();
+  ctx.save(); ctx.clip(); // coat shading: sun side bright, folds dark
+  brushField(ctx, -20, -98, 40, 70, 22, 53.1,
+    ['#ffd06a', '#e89a28', '#c97f1e'], 0.10, 0.22, 7, 0.8, 0.4);
+  ctx.strokeStyle = 'rgba(160,96,20,0.34)'; ctx.lineWidth = 2.4; ctx.lineCap = 'round';
+  for (const fx of [-9, 1, 10]){
+    ctx.beginPath(); ctx.moveTo(fx, -88);
+    ctx.quadraticCurveTo(fx + 3, -60, fx - 1, -34); ctx.stroke();
+  }
+  ctx.restore();
   ctx.fillStyle = '#d99a28';
   ctx.fillRect(-17, -44, 34, 7);
   // Arm reaching to the oar / swinging while walking.
@@ -616,8 +761,21 @@ function drawBoat(ctx, x, y, s, t, facing){
   ctx.lineTo(-78, 0);
   ctx.quadraticCurveTo(-104, -2, -118, -6);
   ctx.closePath(); ctx.fill();
+  ctx.save(); ctx.clip(); // painted wood: grain dabs + sunlit strake
+  brushField(ctx, -118, -16, 246, 54, 40, 71.7,
+    ['#96603c', '#5f3a24', '#b98a5e', '#7a4a30'], 0.14, 0.30, 13, 0.30, -0.04);
+  ctx.strokeStyle = 'rgba(46,28,18,0.5)'; ctx.lineWidth = 2;
+  for (let i = 0; i < 5; i++){
+    ctx.beginPath();
+    ctx.moveTo(-112, -2 + i * 9);
+    ctx.quadraticCurveTo(0, 4 + i * 9 + Math.sin(i * 7) * 2, 116, -6 + i * 8);
+    ctx.stroke();
+  }
+  ctx.restore();
   ctx.fillStyle = '#96603c';
   ctx.fillRect(-112, -10, 232, 10);
+  ctx.fillStyle = 'rgba(255,220,170,0.5)';
+  ctx.fillRect(-112, -10, 232, 2.6);
   ctx.strokeStyle = 'rgba(0,0,0,0.25)';
   ctx.lineWidth = 2;
   for (let i = 0; i < 3; i++){
@@ -637,6 +795,15 @@ function drawBoat(ctx, x, y, s, t, facing){
   ctx.moveTo(-96, -34); ctx.lineTo(-60, -4);
   ctx.moveTo(-60, -34); ctx.lineTo(-96, -4);
   ctx.stroke();
+  // Oranges peeking over the crate rim — the delivery itself, visible.
+  for (let i = 0; i < 5; i++){
+    const ox = -90 + i * 8.6, oy = -36 - (i % 2) * 3.4;
+    ctx.fillStyle = i % 2 ? '#f28c28' : '#ffa53c';
+    ctx.beginPath(); ctx.arc(ox, oy, 5.6, 0, Math.PI * 2); ctx.fill();
+    dab(ctx, ox - 1.8, oy - 2, 2, 1.5, -0.5, '#ffd98a', 0.8);
+    ctx.fillStyle = '#4f8a52';
+    ctx.beginPath(); ctx.ellipse(ox + 2.6, oy - 5, 3, 1.6, 0.6, 0, Math.PI * 2); ctx.fill();
+  }
   ctx.strokeStyle = '#d9c49a'; ctx.lineWidth = 4;
   ctx.beginPath(); ctx.arc(74, -8, 13, 0, Math.PI * 2); ctx.stroke();
   ctx.beginPath(); ctx.arc(74, -8, 7, 0, Math.PI * 2); ctx.stroke();
@@ -787,6 +954,13 @@ function drawFarTown(ctx, W, H, pal, dayT, t, camX){
       ctx.lineTo(x + w / 2, y - hgt - 26 - seed * 26);
       ctx.lineTo(x + w + 6, y - hgt);
       ctx.closePath(); ctx.fill();
+      ctx.strokeStyle = dayT < 0.5 ? 'rgba(255,190,140,0.35)' : 'rgba(160,190,230,0.30)';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(x + w / 2, y - hgt - 26 - seed * 26);
+      ctx.lineTo(x + w + 6, y - hgt);
+      ctx.stroke();
+      ctx.fillStyle = col;
       if (seed > 0.55) ctx.fillRect(x + w * 0.66, y - hgt - 40, 9, 30); // chimney
       if (seed > 0.8){ // distant tower / spire
         ctx.fillRect(x + w * 0.38, y - hgt - 74, 18, 74);
@@ -826,16 +1000,96 @@ function drawSurge(ctx, W, H, t, tide, dayT){
   body.addColorStop(0, dayT < 0.5 ? 'rgba(86,168,178,0.92)' : 'rgba(38,86,120,0.94)');
   body.addColorStop(0.55, dayT < 0.5 ? 'rgba(46,110,132,0.95)' : 'rgba(22,54,86,0.96)');
   body.addColorStop(1, dayT < 0.5 ? 'rgba(30,80,104,0.97)' : 'rgba(14,38,66,0.97)');
+  const traceBody = () => {
+    ctx.beginPath();
+    ctx.moveTo(-30, H + 10);
+    ctx.lineTo(-30, crestY + 26);
+    // High flat back, lip hooking right and down, steep falling face.
+    ctx.bezierCurveTo(reach * 0.34, crestY - 40, reach * 0.72, crestY - 38, reach * 0.97, crestY + 4);
+    ctx.bezierCurveTo(reach * 1.14, crestY + 34, reach * 1.04, crestY + 92, reach * 0.90, crestY + 128);
+    ctx.bezierCurveTo(reach * 1.10, crestY + 196, reach * 1.26, H * 0.86, reach * 1.44, H * 0.95);
+    ctx.lineTo(reach * 1.60, H + 10);
+    ctx.closePath();
+  };
   ctx.fillStyle = body;
-  ctx.beginPath();
-  ctx.moveTo(-30, H + 10);
-  ctx.lineTo(-30, crestY + 26);
-  // High flat back, lip hooking right and down, steep falling face.
-  ctx.bezierCurveTo(reach * 0.34, crestY - 40, reach * 0.72, crestY - 38, reach * 0.97, crestY + 4);
-  ctx.bezierCurveTo(reach * 1.14, crestY + 34, reach * 1.04, crestY + 92, reach * 0.90, crestY + 128);
-  ctx.bezierCurveTo(reach * 1.10, crestY + 196, reach * 1.26, H * 0.86, reach * 1.44, H * 0.95);
-  ctx.lineTo(reach * 1.60, H + 10);
-  ctx.closePath(); ctx.fill();
+  traceBody(); ctx.fill();
+  // Painterly face (v4): the smooth gradient gets broken into water.
+  // Everything clipped to the body so the silhouette/hook stays clean.
+  ctx.save(); traceBody(); ctx.clip();
+  // Deep/mid/turquoise brush patches sliding with the flow.
+  brushField(ctx, -30, crestY - 44, reach * 1.75, H - crestY + 50, 72, 97.3,
+    dayT < 0.5 ? ['#1d5068', '#2e7a8c', '#4a9aa4', '#25667e', '#6fb8b4']
+               : ['#0c2a44', '#1d4a66', '#2e6a84', '#122f4a'],
+    0.05, 0.12, 26, 0.36, -0.55, t * 30);
+  brushField(ctx, -30, crestY - 30, reach * 1.5, (H - crestY) * 0.62, 34, 113.9,
+    dayT < 0.5 ? ['#8fc8c0', '#6fc4bc', '#b8e0d8'] : ['#4a7a96', '#7aa8bc'],
+    0.04, 0.10, 16, 0.42, -0.6, t * 44);
+  // Trough shadow pooling under the curl, layered soft strokes.
+  for (const [wd, al] of [[40, 0.16], [26, 0.20], [14, 0.24]]){
+    ctx.strokeStyle = `rgba(10,44,64,${al})`;
+    ctx.lineWidth = wd; ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(reach * 0.16, crestY + 92);
+    ctx.quadraticCurveTo(reach * 0.66, crestY + 18, reach * 0.94, crestY + 92);
+    ctx.stroke();
+  }
+  // Flow streaks curving down the face, sliding with time.
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 22; i++){
+    const u = hash01(i * 3.41 + 8);
+    const ph = (hash01(i * 7.93) + t * 0.055 * (0.6 + hash01(i))) % 1;
+    const sx = reach * (0.06 + u * 0.92);
+    const sy = crestY + 6 + ph * (H - crestY) * 0.82;
+    const len = 34 + hash01(i * 5.7) * 62;
+    ctx.strokeStyle = i % 3 ? 'rgba(225,248,246,1)' : 'rgba(14,58,80,1)';
+    ctx.globalAlpha = 0.06 + hash01(i * 9.3) * 0.12;
+    ctx.lineWidth = 2 + hash01(i * 4.9) * 3.6;
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    ctx.quadraticCurveTo(sx + len * 0.42, sy + len * 0.30, sx + len * 0.78, sy + len * 0.72);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+  // Bubble field, denser and bigger near the lip, thinning down the face.
+  for (let i = 0; i < 62; i++){
+    const u = Math.pow(hash01(i * 6.17 + 4), 0.72);
+    const bx = reach * (0.03 + u * 1.10) + Math.sin(t * 2.6 + i * 2.9) * 4;
+    const by = crestY - 8 + Math.pow(hash01(i * 8.41 + 1), 1.35) * (H - crestY) * 0.92
+             + Math.cos(t * 3.1 + i * 1.7) * 3;
+    if (by > H - 16) continue;
+    const r = 0.9 + hash01(i * 4.37) * (1.7 + (1 - u) * 2.6);
+    ctx.globalAlpha = 0.06 + hash01(i * 5.91) * 0.18;
+    ctx.fillStyle = '#eafaf6';
+    ctx.beginPath(); ctx.arc(bx, by, r, 0, Math.PI * 2); ctx.fill();
+    if (r > 2.6){
+      ctx.globalAlpha *= 0.9; ctx.fillStyle = '#ffffff';
+      ctx.beginPath(); ctx.arc(bx - r * 0.34, by - r * 0.38, r * 0.34, 0, Math.PI * 2); ctx.fill();
+    }
+  }
+  ctx.globalAlpha = 1;
+  // Foam lace: clustered small rings in broken patches, mostly upper face.
+  for (let c = 0; c < 14; c++){
+    const cu = Math.pow(hash01(c * 11.3 + 2), 0.8);
+    const cx = reach * (0.08 + cu * 1.02);
+    const cy = crestY + 14 + Math.pow(hash01(c * 13.7 + 6), 1.5) * (H - crestY) * 0.78;
+    const n = 5 + Math.floor(hash01(c * 7.1) * 6);
+    for (let k = 0; k < n; k++){
+      const a = hash01(c * 31 + k * 3.7) * Math.PI * 2;
+      const rr = hash01(c * 17 + k * 5.3) * 30;
+      ctx.globalAlpha = 0.13 + hash01(c * 23 + k) * 0.20;
+      ctx.fillStyle = '#fffdf4';
+      ctx.beginPath();
+      ctx.arc(cx + Math.cos(a) * rr * 1.5, cy + Math.sin(a) * rr * 0.55,
+              1.6 + hash01(c * 41 + k * 2.9) * 3.0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.globalAlpha = 1;
+  // Warm sun kiss on the lip edge (pale moonlight at night).
+  brushField(ctx, reach * 0.55, crestY - 34, reach * 0.62, 150, 26, 139.7,
+    dayT < 0.5 ? ['#ffc98a', '#ffe2b0'] : ['#c8dcf2'],
+    0.05, 0.13, 15, 0.55, -0.7, t * 20);
+  ctx.restore();
   // Pale translucent lip edge so the curl reads against the town.
   ctx.strokeStyle = 'rgba(190,235,238,0.55)';
   ctx.lineWidth = 7;
@@ -886,16 +1140,28 @@ function drawSurge(ctx, W, H, t, tide, dayT){
     ctx.ellipse(reach * (0.16 + i * 0.17), crestY + 120 + i * 62, reach * 0.20, 26, -0.24, 0, Math.PI * 2);
     ctx.fill();
   }
-  // Foam lip: overlapping blobs along the crest, boiling.
+  // Foam lip: irregular boiling masses — shadowed underside, bright top,
+  // satellite bubbles, teal speckle breaking the cartoon-white chain.
   for (let i = 0; i < 26; i++){
     const u = i / 25;
     const fx = lerp(-16, reach * 1.04, u) + Math.sin(t * 3.1 + i * 2.2) * 5;
     const fy = crestY - 24 + Math.sin(u * Math.PI * 0.9) * -12 + Math.pow(u, 3) * 118 + Math.cos(t * 4.3 + i * 1.7) * 5;
-    const r = (10 + Math.sin(i * 7.7) * 5 + u * 9) * (0.55 + strength * 0.6);
-    ctx.fillStyle = `rgba(255,252,244,${0.92 - u * 0.18})`;
-    ctx.beginPath(); ctx.arc(fx, fy, r, 0, Math.PI * 2); ctx.fill();
-    ctx.beginPath(); ctx.arc(fx + r * 0.7, fy + r * 0.45, r * 0.62, 0, Math.PI * 2); ctx.fill();
+    const r = (9 + hash01(i * 7.7) * 9 + u * 9) * (0.55 + strength * 0.6);
+    const rot = (hash01(i * 3.3) - 0.5) * 0.9;
+    dab(ctx, fx + r * 0.16, fy + r * 0.42, r * 1.06, r * 0.72, rot, '#7fb8bc', 0.55 - u * 0.14);
+    dab(ctx, fx, fy, r * 1.12, r * (0.72 + hash01(i * 5.1) * 0.3), rot, '#fffcf2', 0.94 - u * 0.16);
+    dab(ctx, fx - r * 0.3, fy - r * 0.34, r * 0.55, r * 0.36, rot, '#ffffff', 0.95);
+    dab(ctx, fx + r * 0.78, fy + r * 0.5, r * 0.6, r * 0.44, rot, '#f4fbf2', 0.88 - u * 0.15);
+    for (let k = 0; k < 4; k++){
+      const a = hash01(i * 19 + k * 7.3) * Math.PI * 2;
+      dab(ctx, fx + Math.cos(a) * r * 0.95, fy + Math.sin(a) * r * 0.62,
+          1.6 + hash01(i * 29 + k) * 3.2, 1.4 + hash01(i * 37 + k) * 2.4, 0,
+          k % 2 ? '#dff4ec' : '#9fd0cc', 0.5);
+    }
   }
+  // Mist hanging off the crest.
+  brushField(ctx, reach * 0.3, crestY - 66, reach * 0.95, 84, 12, 151.3,
+    ['#ffffff', '#e8f6f2'], 0.05, 0.13, 30, 0.5, -0.2, t * 26);
   // Spray bursting off the lip.
   ctx.fillStyle = 'rgba(255,255,255,0.85)';
   for (let i = 0; i < 30; i++){
@@ -992,6 +1258,14 @@ function drawForeground(ctx, W, H, t, camX, dayT){
   ctx.lineTo(340 - off * 0.4, H + 10); ctx.closePath(); ctx.fill();
   ctx.strokeStyle = 'rgba(255,190,130,0.35)'; ctx.lineWidth = 3;
   ctx.beginPath(); ctx.moveTo(-40, H - 44); ctx.lineTo(150 - off * 0.4, H - 102); ctx.lineTo(300 - off * 0.4, H - 40); ctx.stroke();
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(-40, H + 10); ctx.lineTo(-40, H - 44);
+  ctx.lineTo(150 - off * 0.4, H - 102); ctx.lineTo(300 - off * 0.4, H - 40);
+  ctx.lineTo(340 - off * 0.4, H + 10); ctx.closePath(); ctx.clip();
+  brushField(ctx, -40, H - 110, 380, 120, 16, 163.9,
+    ['#5a3a52', '#2c1e38', '#7a4a4a'], 0.08, 0.20, 20, 0.5, -0.3);
+  ctx.restore();
   // Bottom-right near roof + chimney with smoke.
   ctx.fillStyle = dark2;
   ctx.beginPath();
@@ -1000,6 +1274,14 @@ function drawForeground(ctx, W, H, t, camX, dayT){
   ctx.lineTo(W - 370 + off * 0.4, H + 10); ctx.closePath(); ctx.fill();
   ctx.strokeStyle = 'rgba(255,190,130,0.30)';
   ctx.beginPath(); ctx.moveTo(W + 40, H - 64); ctx.lineTo(W - 170 + off * 0.4, H - 124); ctx.lineTo(W - 330 + off * 0.4, H - 52); ctx.stroke();
+  ctx.save();
+  ctx.beginPath();
+  ctx.moveTo(W + 40, H + 10); ctx.lineTo(W + 40, H - 64);
+  ctx.lineTo(W - 170 + off * 0.4, H - 124); ctx.lineTo(W - 330 + off * 0.4, H - 52);
+  ctx.lineTo(W - 370 + off * 0.4, H + 10); ctx.closePath(); ctx.clip();
+  brushField(ctx, W - 370, H - 132, 410, 142, 16, 179.1,
+    ['#6a4258', '#33223e', '#8a5a4a'], 0.08, 0.20, 20, 0.5, 0.3);
+  ctx.restore();
   const chx = W - 128 + off * 0.4, chy = H - 108;
   ctx.fillStyle = dark; ctx.fillRect(chx, chy - 44, 26, 52);
   for (let i = 0; i < 4; i++){
